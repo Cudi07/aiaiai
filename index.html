@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Customer Time Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --teal:       #1D9E75;
+    --teal-dark:  #0F6E56;
+    --teal-light: #E1F5EE;
+    --teal-text:  #085041;
+    --amber:      #BA7517;
+    --amber-light:#FAEEDA;
+    --amber-text: #854F0B;
+    --red:        #A32D2D;
+    --red-light:  #FCEBEB;
+    --red-text:   #791F1F;
+    --bg:         #F7F7F5;
+    --surface:    #FFFFFF;
+    --border:     rgba(0,0,0,0.1);
+    --border-md:  rgba(0,0,0,0.18);
+    --text:       #1a1a18;
+    --text-2:     #5F5E5A;
+    --text-3:     #888780;
+    --radius:     12px;
+    --radius-sm:  8px;
+    --mono:       'Courier New', monospace;
+    --sans:       -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html { font-size: 16px; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--text); min-height: 100vh; }
+
+  /* ── Layout ── */
+  .app { max-width: 860px; margin: 0 auto; padding: 16px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-icon { width: 36px; height: 36px; background: var(--teal); border-radius: 9px; display: flex; align-items: center; justify-content: center; }
+  .logo-icon svg { width: 20px; height: 20px; fill: none; stroke: white; stroke-width: 2; stroke-linecap: round; }
+  .logo-text h1 { font-size: 17px; font-weight: 600; color: var(--text); }
+  .logo-text p  { font-size: 12px; color: var(--text-2); margin-top: 1px; }
+
+  /* ── Tabs ── */
+  .tabs { display: flex; background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-bottom: 20px; }
+  .tab { flex: 1; padding: 10px 8px; text-align: center; font-size: 13px; font-weight: 500; color: var(--text-2); cursor: pointer; border: none; background: transparent; transition: all .15s; position: relative; }
+  .tab.active { color: var(--teal-dark); background: var(--teal-light); }
+  .tab-count { display: inline-flex; align-items: center; justify-content: center; background: var(--teal); color: white; font-size: 10px; font-weight: 600; border-radius: 99px; min-width: 16px; height: 16px; padding: 0 4px; margin-left: 5px; vertical-align: middle; }
+  .tab-count.amber { background: var(--amber); }
+
+  /* ── Panel ── */
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* ── Check-in form ── */
+  .checkin-card { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+  .checkin-card label { font-size: 12px; font-weight: 500; color: var(--text-2); display: block; margin-bottom: 6px; letter-spacing: .04em; }
+  .checkin-row { display: flex; gap: 8px; }
+  .checkin-row input { flex: 1; min-width: 0; padding: 10px 12px; font-size: 15px; font-family: var(--sans); border: 0.5px solid var(--border-md); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); outline: none; }
+  .checkin-row input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(29,158,117,.12); }
+  .btn { padding: 10px 16px; border-radius: var(--radius-sm); border: none; font-family: var(--sans); font-size: 14px; font-weight: 500; cursor: pointer; transition: all .15s; white-space: nowrap; }
+  .btn-primary { background: var(--teal); color: white; }
+  .btn-primary:hover { background: var(--teal-dark); }
+  .btn-primary:active { transform: scale(.97); }
+  .btn-ghost { background: transparent; color: var(--text-2); border: 0.5px solid var(--border-md); }
+  .btn-ghost:hover { background: var(--bg); }
+  .btn-export { background: var(--teal); color: white; font-size: 13px; padding: 9px 14px; }
+  .btn-export:hover { background: var(--teal-dark); }
+  .btn-export:disabled { background: var(--border); color: var(--text-3); cursor: not-allowed; transform: none; }
+
+  /* ── Active customer cards ── */
+  .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .section-title { font-size: 12px; font-weight: 600; color: var(--text-2); letter-spacing: .06em; text-transform: uppercase; }
+  .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; margin-bottom: 8px; }
+  @media (max-width: 600px) { .cards-grid { grid-template-columns: 1fr; } }
+
+  .cust-card { background: var(--surface); border-radius: var(--radius); border: 1px solid var(--border); overflow: hidden; transition: border-color .2s; }
+  .cust-card.waiting { border-color: var(--amber); }
+  .cust-card.active  { border-color: var(--teal); }
+  .card-header { padding: 12px 14px 10px; border-bottom: 0.5px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+  .cust-name { font-size: 15px; font-weight: 600; color: var(--text); }
+  .badge { font-size: 10px; font-weight: 600; padding: 3px 9px; border-radius: 99px; letter-spacing: .03em; }
+  .badge.waiting { background: var(--amber-light); color: var(--amber-text); }
+  .badge.active  { background: var(--teal-light);  color: var(--teal-text); }
+  .card-body { padding: 10px 14px; }
+  .time-rows { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+  .tr { display: flex; justify-content: space-between; align-items: center; }
+  .tl { font-size: 11px; color: var(--text-3); }
+  .tv { font-family: var(--mono); font-size: 11px; color: var(--text); }
+  .tv.live  { color: var(--teal); font-weight: bold; }
+  .tv.wait  { color: var(--amber); font-weight: bold; }
+  .tv.empty { color: var(--text-3); }
+  .card-actions { display: flex; gap: 6px; }
+  .card-actions .btn { flex: 1; font-size: 12px; padding: 8px 4px; }
+  .btn-start { background: var(--teal-light); color: var(--teal-dark); border: 1px solid rgba(15,110,86,.2); }
+  .btn-start:hover { background: var(--teal); color: white; }
+  .btn-start:disabled { opacity: .35; cursor: not-allowed; }
+  .btn-checkout { background: var(--red-light); color: var(--red-text); border: 1px solid rgba(163,45,45,.15); }
+  .btn-checkout:hover { background: var(--red); color: white; }
+
+  /* ── Empty states ── */
+  .empty { text-align: center; padding: 32px 16px; color: var(--text-3); font-size: 13px; background: var(--surface); border-radius: var(--radius); border: 0.5px dashed var(--border-md); }
+  .empty svg { width: 32px; height: 32px; stroke: var(--border-md); fill: none; stroke-width: 1.5; margin-bottom: 8px; display: block; margin: 0 auto 10px; }
+
+  /* ── Completed table ── */
+  .table-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .search-wrap { position: relative; flex: 1; min-width: 160px; max-width: 280px; }
+  .search-wrap svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; stroke: var(--text-3); fill: none; stroke-width: 2; pointer-events: none; }
+  .search-wrap input { width: 100%; padding: 8px 10px 8px 30px; font-size: 13px; font-family: var(--sans); border: 0.5px solid var(--border-md); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); outline: none; }
+  .search-wrap input:focus { border-color: var(--teal); }
+
+  .table-card { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; border-collapse: collapse; min-width: 560px; }
+  thead th { padding: 10px 12px; text-align: left; font-size: 11px; font-weight: 600; color: var(--text-2); letter-spacing: .05em; text-transform: uppercase; background: var(--bg); border-bottom: 0.5px solid var(--border); white-space: nowrap; cursor: pointer; user-select: none; }
+  thead th:hover { color: var(--teal-dark); }
+  thead th .sort-arrow { margin-left: 4px; opacity: .4; font-size: 10px; }
+  thead th.sorted .sort-arrow { opacity: 1; color: var(--teal); }
+  tbody tr { border-bottom: 0.5px solid var(--border); transition: background .1s; }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: #fafaf8; }
+  tbody td { padding: 10px 12px; font-size: 12px; color: var(--text); white-space: nowrap; }
+  tbody td.mono { font-family: var(--mono); font-size: 11px; }
+  tbody td.id-cell { font-weight: 600; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+  .row-num { color: var(--text-3); font-size: 11px; font-family: var(--mono); }
+
+  /* ── Pagination ── */
+  .pagination { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-top: 0.5px solid var(--border); flex-wrap: wrap; gap: 10px; }
+  .page-info { font-size: 12px; color: var(--text-2); }
+  .page-controls { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .page-btn { min-width: 34px; height: 34px; padding: 0 8px; border: 0.5px solid var(--border-md); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-2); font-size: 13px; font-family: var(--sans); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all .12s; }
+  .page-btn:hover:not(:disabled) { background: var(--teal-light); border-color: var(--teal); color: var(--teal-dark); }
+  .page-btn.active { background: var(--teal); border-color: var(--teal); color: white; font-weight: 600; }
+  .page-btn:disabled { opacity: .35; cursor: not-allowed; }
+  .page-btn.ellipsis { cursor: default; border: none; background: transparent; }
+  .rows-select { padding: 6px 10px; font-size: 12px; font-family: var(--sans); border: 0.5px solid var(--border-md); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); outline: none; cursor: pointer; }
+  .rows-select:focus { border-color: var(--teal); }
+
+  /* ── Stats bar ── */
+  .stats-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .stat-card { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; }
+  .stat-label { font-size: 11px; color: var(--text-3); margin-bottom: 4px; }
+  .stat-value { font-size: 20px; font-weight: 600; color: var(--text); }
+  .stat-value.teal   { color: var(--teal); }
+  .stat-value.amber  { color: var(--amber); }
+
+  /* ── Toast ── */
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px); background: #1a1a18; color: white; font-size: 13px; padding: 10px 18px; border-radius: 99px; opacity: 0; transition: all .25s; pointer-events: none; z-index: 999; white-space: nowrap; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 480px) {
+    .app { padding: 12px; }
+    header { margin-bottom: 14px; }
+    .tabs .tab { font-size: 12px; padding: 9px 6px; }
+    .table-toolbar { flex-direction: column; align-items: stretch; }
+    .search-wrap { max-width: 100%; }
+    .stats-bar { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">
+        <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><polyline points="10,5 10,10 13,13"/></svg>
+      </div>
+      <div class="logo-text">
+        <h1>Customer Time Tracker</h1>
+        <p>Track multiple customers simultaneously</p>
+      </div>
+    </div>
+    <button class="btn btn-export" id="exportBtn" onclick="exportExcel()">&#8595; Export Excel</button>
+  </header>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab active" data-tab="active-panel" onclick="switchTab(this)">
+      Active <span class="tab-count amber" id="activeCount">0</span>
+    </button>
+    <button class="tab" data-tab="completed-panel" onclick="switchTab(this)">
+      Completed <span class="tab-count" id="completedCount">0</span>
+    </button>
+  </div>
+
+  <!-- ── ACTIVE PANEL ── -->
+  <div class="panel active" id="active-panel">
+
+    <!-- Stats -->
+    <div class="stats-bar">
+      <div class="stat-card"><div class="stat-label">Checked in today</div><div class="stat-value teal" id="statTotal">0</div></div>
+      <div class="stat-card"><div class="stat-label">Currently waiting</div><div class="stat-value amber" id="statWaiting">0</div></div>
+      <div class="stat-card"><div class="stat-label">Being served</div><div class="stat-value teal" id="statServing">0</div></div>
+      <div class="stat-card"><div class="stat-label">Completed</div><div class="stat-value" id="statDone">0</div></div>
+    </div>
+
+    <!-- Check-in form -->
+    <div class="checkin-card">
+      <label>CUSTOMER ID / NAME</label>
+      <div class="checkin-row">
+        <input type="text" id="custInput" placeholder="e.g. John Doe, #1042..." autocomplete="off"
+               onkeydown="if(event.key==='Enter')checkIn()">
+        <button class="btn btn-primary" onclick="checkIn()">Check In</button>
+      </div>
+    </div>
+
+    <!-- Cards -->
+    <div class="section-head">
+      <span class="section-title">Active Customers</span>
+    </div>
+    <div id="cardsGrid" class="cards-grid"></div>
+    <div id="emptyActive" class="empty">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+      No active customers — check someone in above
+    </div>
+  </div>
+
+  <!-- ── COMPLETED PANEL ── -->
+  <div class="panel" id="completed-panel">
+
+    <div class="table-toolbar">
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+        <input type="text" id="searchInput" placeholder="Search by ID..." oninput="onSearch()">
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <label style="font-size:12px;color:var(--text-2);">Rows per page</label>
+        <select class="rows-select" id="rowsPerPage" onchange="onRowsChange()">
+          <option value="10">10</option>
+          <option value="25" selected>25</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th onclick="sortBy('row')">#<span class="sort-arrow" id="sort-row">↕</span></th>
+              <th onclick="sortBy('id')">Customer ID<span class="sort-arrow" id="sort-id">↕</span></th>
+              <th onclick="sortBy('timeIn')">Time In<span class="sort-arrow" id="sort-timeIn">↕</span></th>
+              <th onclick="sortBy('startOrder')">Order Start<span class="sort-arrow" id="sort-startOrder">↕</span></th>
+              <th onclick="sortBy('timeOut')">Time Out<span class="sort-arrow" id="sort-timeOut">↕</span></th>
+              <th onclick="sortBy('waitMs')">Wait Time<span class="sort-arrow" id="sort-waitMs">↕</span></th>
+              <th onclick="sortBy('totalMs')">Total Time<span class="sort-arrow" id="sort-totalMs">↕</span></th>
+            </tr>
+          </thead>
+          <tbody id="completedBody"></tbody>
+        </table>
+      </div>
+      <div class="pagination" id="paginationBar"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ── State ──
+const customers = {};
+let completedList = [];       // ordered array for table
+let filteredList  = [];       // after search/sort
+let currentPage   = 1;
+let rowsPerPage   = 25;
+let sortCol       = 'row';
+let sortDir       = 'desc';
+let searchQuery   = '';
+let tickerRunning = false;
+
+// ── Time helpers ──
+function fmt(d) {
+  if (!d) return '—';
+  const h = String(d.getHours()).padStart(2,'0');
+  const m = String(d.getMinutes()).padStart(2,'0');
+  const s = String(d.getSeconds()).padStart(2,'0');
+  const ms = String(d.getMilliseconds()).padStart(3,'0');
+  return `${h}:${m}:${s}.${ms}`;
+}
+function fmtDiff(ms) {
+  if (ms == null || ms < 0) return '—';
+  const m  = Math.floor(ms / 60000);
+  const s  = Math.floor((ms % 60000) / 1000);
+  const mi = ms % 1000;
+  return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}.${String(mi).padStart(3,'0')}`;
+}
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ── Check-in ──
+function checkIn() {
+  const input = document.getElementById('custInput');
+  const id = input.value.trim();
+  if (!id) { input.focus(); showToast('Please enter a customer ID'); return; }
+
+  const existingKey = Object.keys(customers).find(k =>
+    customers[k].displayId === id && customers[k].status !== 'done');
+  if (existingKey) {
+    showToast(`"${id}" is already active`);
+    input.value = '';
+    return;
+  }
+
+  const uid = 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2,6);
+  customers[uid] = { displayId: id, timeIn: new Date(), startOrder: null, timeOut: null, status: 'waiting' };
+  input.value = '';
+  input.focus();
+  renderCards();
+  updateStats();
+  updateCounts();
+  startTicker();
+  showToast(`Checked in: ${id}`);
+}
+
+// ── Start order ──
+function startOrder(uid) {
+  if (!customers[uid]) return;
+  customers[uid].startOrder = new Date();
+  customers[uid].status = 'active';
+  renderCards();
+  updateStats();
+}
+
+// ── Check-out ──
+function checkOut(uid) {
+  if (!customers[uid]) return;
+  const c = customers[uid];
+  c.timeOut = new Date();
+  c.status  = 'done';
+  c.waitMs  = c.startOrder ? (c.startOrder - c.timeIn) : null;
+  c.totalMs = c.timeOut - c.timeIn;
+  c.rowNum  = completedList.length + 1;
+
+  completedList.push({ ...c, uid });
+  applyFilterSort();
+  renderCards();
+  renderTable();
+  updateStats();
+  updateCounts();
+  showToast(`Checked out: ${c.displayId}`);
+}
+
+// ── Cards render ──
+function renderCards() {
+  const grid  = document.getElementById('cardsGrid');
+  const empty = document.getElementById('emptyActive');
+  const active = Object.entries(customers).filter(([,c]) => c.status !== 'done');
+
+  empty.style.display = active.length === 0 ? 'block' : 'none';
+  grid.style.display  = active.length === 0 ? 'none' : 'grid';
+
+  const existing = new Set([...grid.querySelectorAll('.cust-card')].map(el => el.dataset.uid));
+  const current  = new Set(active.map(([uid]) => uid));
+
+  // Remove departed
+  existing.forEach(uid => { if (!current.has(uid)) document.querySelector(`.cust-card[data-uid="${uid}"]`)?.remove(); });
+
+  active.forEach(([uid, c]) => {
+    const old = document.querySelector(`.cust-card[data-uid="${uid}"]`);
+    if (old) {
+      old.className = `cust-card ${c.status}`;
+      old.querySelector('.badge').className = `badge ${c.status}`;
+      old.querySelector('.badge').textContent = c.status === 'active' ? 'Order started' : 'Waiting';
+      const startBtn = old.querySelector('.btn-start');
+      if (startBtn) startBtn.disabled = !!c.startOrder;
+      return;
+    }
+    const card = document.createElement('div');
+    card.className = `cust-card ${c.status}`;
+    card.dataset.uid = uid;
+    card.innerHTML = `
+      <div class="card-header">
+        <span class="cust-name">${esc(c.displayId)}</span>
+        <span class="badge ${c.status}">${c.status === 'active' ? 'Order started' : 'Waiting'}</span>
+      </div>
+      <div class="card-body">
+        <div class="time-rows">
+          <div class="tr"><span class="tl">Time in</span><span class="tv">${fmt(c.timeIn)}</span></div>
+          <div class="tr"><span class="tl">Order start</span><span class="tv ${c.startOrder ? '' : 'empty'}" id="os_${uid}">${c.startOrder ? fmt(c.startOrder) : '—'}</span></div>
+          <div class="tr"><span class="tl">Elapsed</span><span class="tv live" id="el_${uid}">00:00.000</span></div>
+          <div class="tr"><span class="tl">Wait</span><span class="tv wait" id="wt_${uid}">—</span></div>
+        </div>
+        <div class="card-actions">
+          <button class="btn btn-start" ${c.startOrder ? 'disabled' : ''} onclick="startOrder('${uid}')">Start Order</button>
+          <button class="btn btn-checkout" onclick="checkOut('${uid}')">Check Out</button>
+        </div>
+      </div>`;
+    grid.appendChild(card);
+  });
+}
+
+// ── Live timer ticker ──
+function startTicker() {
+  if (tickerRunning) return;
+  tickerRunning = true;
+  (function tick() {
+    const active = Object.values(customers).filter(c => c.status !== 'done');
+    if (active.length === 0) { tickerRunning = false; return; }
+    const n = Date.now();
+    active.forEach(c => {
+      const uid = Object.keys(customers).find(k => customers[k] === c);
+      const elEl = document.getElementById('el_' + uid);
+      const wtEl = document.getElementById('wt_' + uid);
+      if (elEl) elEl.textContent = fmtDiff(n - c.timeIn.getTime());
+      if (wtEl) {
+        if (c.startOrder) wtEl.textContent = fmtDiff(c.startOrder - c.timeIn);
+        else wtEl.textContent = fmtDiff(n - c.timeIn.getTime()) + '…';
+      }
+    });
+    requestAnimationFrame(tick);
+  })();
+}
+
+// ── Stats ──
+function updateStats() {
+  const vals = Object.values(customers);
+  document.getElementById('statTotal').textContent   = vals.length;
+  document.getElementById('statWaiting').textContent = vals.filter(c => c.status === 'waiting').length;
+  document.getElementById('statServing').textContent = vals.filter(c => c.status === 'active').length;
+  document.getElementById('statDone').textContent    = completedList.length;
+}
+
+function updateCounts() {
+  const active = Object.values(customers).filter(c => c.status !== 'done').length;
+  document.getElementById('activeCount').textContent    = active;
+  document.getElementById('completedCount').textContent = completedList.length;
+}
+
+// ── Table: search / sort / paginate ──
+function onSearch() {
+  searchQuery = document.getElementById('searchInput').value.trim().toLowerCase();
+  currentPage = 1;
+  applyFilterSort();
+  renderTable();
+}
+
+function onRowsChange() {
+  rowsPerPage = parseInt(document.getElementById('rowsPerPage').value);
+  currentPage = 1;
+  renderTable();
+}
+
+function sortBy(col) {
+  if (sortCol === col) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+  else { sortCol = col; sortDir = col === 'row' ? 'desc' : 'asc'; }
+  applyFilterSort();
+  renderTable();
+}
+
+function applyFilterSort() {
+  let list = [...completedList];
+  if (searchQuery) list = list.filter(c => c.displayId.toLowerCase().includes(searchQuery));
+
+  list.sort((a, b) => {
+    let av = a[sortCol], bv = b[sortCol];
+    if (sortCol === 'id') { av = a.displayId.toLowerCase(); bv = b.displayId.toLowerCase(); }
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    return sortDir === 'asc' ? (av > bv ? 1 : -1) : (av < bv ? 1 : -1);
+  });
+
+  filteredList = list;
+  // Update sort arrows
+  ['row','id','timeIn','startOrder','timeOut','waitMs','totalMs'].forEach(c => {
+    const el = document.getElementById('sort-' + c);
+    const th = el?.closest('th');
+    if (!el) return;
+    if (c === sortCol) { el.textContent = sortDir === 'asc' ? '↑' : '↓'; th.classList.add('sorted'); }
+    else               { el.textContent = '↕'; th.classList.remove('sorted'); }
+  });
+}
+
+function renderTable() {
+  const tbody = document.getElementById('completedBody');
+  if (filteredList.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-3);font-family:var(--sans);">${searchQuery ? 'No results for "' + esc(searchQuery) + '"' : 'No completed customers yet.'}</td></tr>`;
+    document.getElementById('paginationBar').innerHTML = '';
+    return;
+  }
+
+  const totalPages = Math.ceil(filteredList.length / rowsPerPage);
+  if (currentPage > totalPages) currentPage = totalPages;
+  const start = (currentPage - 1) * rowsPerPage;
+  const slice = filteredList.slice(start, start + rowsPerPage);
+
+  tbody.innerHTML = slice.map(c => `
+    <tr>
+      <td class="row-num mono">${c.rowNum}</td>
+      <td class="id-cell">${esc(c.displayId)}</td>
+      <td class="mono">${fmt(c.timeIn)}</td>
+      <td class="mono">${fmt(c.startOrder)}</td>
+      <td class="mono">${fmt(c.timeOut)}</td>
+      <td class="mono" style="color:var(--amber)">${fmtDiff(c.waitMs)}</td>
+      <td class="mono" style="color:var(--teal)">${fmtDiff(c.totalMs)}</td>
+    </tr>`).join('');
+
+  renderPagination(totalPages);
+}
+
+function renderPagination(totalPages) {
+  const bar = document.getElementById('paginationBar');
+  const start = (currentPage - 1) * rowsPerPage + 1;
+  const end   = Math.min(currentPage * rowsPerPage, filteredList.length);
+
+  let pages = [];
+  if (totalPages <= 7) {
+    for (let i = 1; i <= totalPages; i++) pages.push(i);
+  } else {
+    pages = [1];
+    if (currentPage > 3) pages.push('…');
+    for (let i = Math.max(2, currentPage - 1); i <= Math.min(totalPages - 1, currentPage + 1); i++) pages.push(i);
+    if (currentPage < totalPages - 2) pages.push('…');
+    pages.push(totalPages);
+  }
+
+  bar.innerHTML = `
+    <span class="page-info">Showing ${start}–${end} of ${filteredList.length}</span>
+    <div class="page-controls">
+      <button class="page-btn" onclick="goPage(${currentPage-1})" ${currentPage===1?'disabled':''}>&#8249;</button>
+      ${pages.map(p => p === '…'
+        ? `<button class="page-btn ellipsis" disabled>…</button>`
+        : `<button class="page-btn ${p===currentPage?'active':''}" onclick="goPage(${p})">${p}</button>`
+      ).join('')}
+      <button class="page-btn" onclick="goPage(${currentPage+1})" ${currentPage===totalPages?'disabled':''}>&#8250;</button>
+    </div>`;
+}
+
+function goPage(p) {
+  const totalPages = Math.ceil(filteredList.length / rowsPerPage);
+  if (p < 1 || p > totalPages) return;
+  currentPage = p;
+  renderTable();
+  document.getElementById('completed-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ── Tab switching ──
+function switchTab(btn) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById(btn.dataset.tab).classList.add('active');
+  if (btn.dataset.tab === 'completed-panel') {
+    applyFilterSort();
+    renderTable();
+  }
+}
+
+// ── Export ──
+function exportExcel() {
+  if (completedList.length === 0) { showToast('No completed customers to export'); return; }
+
+  const rows = [['#','Customer ID','Time In','Order Start','Time Out','Wait Time (mm:ss.ms)','Total Time (mm:ss.ms)']];
+  completedList.forEach(c => {
+    rows.push([c.rowNum, c.displayId, fmt(c.timeIn), fmt(c.startOrder), fmt(c.timeOut), fmtDiff(c.waitMs), fmtDiff(c.totalMs)]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [6, 22, 16, 16, 16, 20, 20].map(w => ({ wch: w }));
+
+  // Header style
+  const headerStyle = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '1D9E75' } }, alignment: { horizontal: 'center' } };
+  for (let c = 0; c < 7; c++) {
+    const cell = XLSX.utils.encode_cell({ r: 0, c });
+    if (ws[cell]) ws[cell].s = headerStyle;
+  }
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Customer Log');
+  const date = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(wb, `customer_log_${date}.xlsx`);
+  showToast(`Exported ${completedList.length} records`);
+}
+
+// ── Toast ──
+let toastTimer;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+// ── Init ──
+applyFilterSort();
+renderTable();
+updateStats();
+updateCounts();
+</script>
+</body>
+</html>
