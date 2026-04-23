@@ -99,6 +99,23 @@
   .btn-start:disabled { opacity: .35; cursor: not-allowed; }
   .btn-checkout { background: var(--red-light); color: var(--red-text); border: 1px solid rgba(163,45,45,.15); }
   .btn-checkout:hover { background: var(--red); color: white; }
+  .btn-remove { background: transparent; color: var(--text-3); border: 0.5px solid var(--border-md); }
+  .btn-remove:hover { background: var(--red-light); color: var(--red-text); border-color: rgba(163,45,45,.25); }
+
+
+  /* ── Confirm modal ── */
+  .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
+  .modal-backdrop.open { display: flex; }
+  .modal { background: var(--surface); border-radius: var(--radius); padding: 24px; max-width: 340px; width: 100%; box-shadow: 0 8px 32px rgba(0,0,0,.12); }
+  .modal-icon { width: 40px; height: 40px; background: var(--red-light); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
+  .modal-icon svg { width: 20px; height: 20px; stroke: var(--red); fill: none; stroke-width: 2; stroke-linecap: round; }
+  .modal h2 { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
+  .modal p  { font-size: 13px; color: var(--text-2); line-height: 1.5; margin-bottom: 20px; }
+  .modal p strong { color: var(--text); font-weight: 600; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .modal-actions .btn { padding: 9px 18px; font-size: 13px; }
+  .btn-confirm-remove { background: var(--red); color: white; }
+  .btn-confirm-remove:hover { background: var(--red-text); }
 
   /* ── Empty states ── */
   .empty { text-align: center; padding: 32px 16px; color: var(--text-3); font-size: 13px; background: var(--surface); border-radius: var(--radius); border: 0.5px dashed var(--border-md); }
@@ -259,21 +276,36 @@
     </div>
   </div>
 
-</div>
 
-<!-- Toast -->
+</div><!-- end .app -->
+
+<!-- Confirm Remove Modal -->
+<div class="modal-backdrop" id="confirmModal">
+  <div class="modal">
+    <div class="modal-icon">
+      <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+    </div>
+    <h2>Remove customer?</h2>
+    <p>Remove <strong id="modalCustName"></strong> from the queue? This will log them as having left the line.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-confirm-remove" onclick="confirmRemove()">Remove</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
 // ── State ──
 const customers = {};
-let completedList = [];       // ordered array for table
-let filteredList  = [];       // after search/sort
+let completedList = [];
+let filteredList  = [];
 let currentPage   = 1;
 let rowsPerPage   = 25;
 let sortCol       = 'row';
 let sortDir       = 'desc';
 let searchQuery   = '';
+let pendingRemoveUid = null;
 let tickerRunning = false;
 
 // ── Time helpers ──
@@ -347,7 +379,28 @@ function checkOut(uid) {
   showToast(`Checked out: ${c.displayId}`);
 }
 
-// ── Cards render ──
+// ── Remove (left queue) ──
+function openModal(uid) {
+  if (!customers[uid]) return;
+  pendingRemoveUid = uid;
+  document.getElementById('modalCustName').textContent = customers[uid].displayId;
+  document.getElementById('confirmModal').classList.add('open');
+}
+function closeModal() {
+  document.getElementById('confirmModal').classList.remove('open');
+  pendingRemoveUid = null;
+}
+function confirmRemove() {
+  const uid = pendingRemoveUid;
+  closeModal();
+  if (!uid || !customers[uid]) return;
+  const name = customers[uid].displayId;
+  delete customers[uid];
+  renderCards();
+  updateStats();
+  updateCounts();
+  showToast(`Removed: ${name}`);
+}
 function renderCards() {
   const grid  = document.getElementById('cardsGrid');
   const empty = document.getElementById('emptyActive');
@@ -390,6 +443,7 @@ function renderCards() {
         <div class="card-actions">
           <button class="btn btn-start" ${c.startOrder ? 'disabled' : ''} onclick="startOrder('${uid}')">Start Order</button>
           <button class="btn btn-checkout" onclick="checkOut('${uid}')">Check Out</button>
+          <button class="btn btn-remove" onclick="openModal('${uid}')" title="Remove from queue">✕ Remove</button>
         </div>
       </div>`;
     grid.appendChild(card);
@@ -546,10 +600,7 @@ function switchTab(btn) {
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   btn.classList.add('active');
   document.getElementById(btn.dataset.tab).classList.add('active');
-  if (btn.dataset.tab === 'completed-panel') {
-    applyFilterSort();
-    renderTable();
-  }
+  if (btn.dataset.tab === 'completed-panel') { applyFilterSort(); renderTable(); }
 }
 
 // ── Export ──
